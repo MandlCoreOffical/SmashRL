@@ -7,7 +7,7 @@ Fight the computer, a friend on the same keyboard, or anyone online.
 
 ## Play now
 
-**[Play SmashRL in your browser](PASTE-YOUR-RENDER-LINK-HERE)**
+**[Play SmashRL in your browser](https://mandlcoreofficial.github.io/)**
 
 There is nothing to install. The first load can take up to a minute while the free server wakes up.
 
@@ -33,6 +33,8 @@ There is nothing to install. The first load can take up to a minute while the fr
 | **Odile** | Beekeeper with a swarm, a hive and sticky honey |
 | **Nico** | Hotel bellhop with two magic doors |
 | **Cybelle** | One weapon that turns into a katana, a gun, a shield and a giant cannon |
+| **Arlo** | The boy from Stonebound. His stick carries seven magic stones, and each special uses the next one |
+| **Lanternbearer** | The hero of Lumenfall, with sword, bow and bombs. A perfect guard starts Lumen Flow |
 | **Trump** | All-rounder with golf balls, a golden tower and a wall that stops shots |
 | **Asian Mom** | Belt in one hand, slipper in the other. Wait till Father gets home |
 | **Michael** | Farm boy who hits like a truck and still outruns most of them |
