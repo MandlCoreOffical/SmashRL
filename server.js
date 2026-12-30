@@ -213,7 +213,7 @@ const server = http.createServer((req, res) => {
   if (url.startsWith('/api/')) return api(req, res, url.slice(5));
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
   if (url !== '/' && url !== '/index.html') { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
-    if (!/^https:\/\/mandlcore(offical)?\.github\.io(\/|$)/i.test(String(req.headers.referer || ''))) { res.writeHead(404, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }); return res.end('404 Not found'); }
+    if (!/^https:\/\/mandlcoreoffici?al\.github\.io(\/|$)/i.test(String(req.headers.referer || ''))) { res.writeHead(404, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }); return res.end('404 Not found'); }
   if (!page) { res.writeHead(500, { 'Content-Type': 'text/plain' }); return res.end('Upload index.html next to server.js, then deploy again.'); }
   const head = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ETag: page.tag, Vary: 'Accept-Encoding', 'X-Content-Type-Options': 'nosniff' };
   if (req.headers['if-none-match'] === page.tag) { res.writeHead(304, head); return res.end(); }
