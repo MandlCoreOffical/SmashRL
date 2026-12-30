@@ -16,9 +16,9 @@ const http = require('http'), crypto = require('crypto'), zlib = require('zlib')
 const PORT = +process.env.PORT || 8080;
 const MAX = +process.env.MAX || 200;
 const MAX_MESSAGE = 256 * 1024;  // bytes
-const MAX_RATE = 400;            // messages a second from one player
-const GRACE = 15000;             // ms a player who lost connection has to come back
-const BACKLOG = 64 * 1024;       // skip button packets for a player whose connection is this far behind
+const MAX_RATE = 400;            // messages a second from one player; what is above it is skipped
+const GRACE = 40000;             // ms a player who lost connection has to come back
+const BACKLOG = 4 * 1024;        // skip button packets for a player whose connection is this far behind
 
 // ---------- the game page: read once, compressed once ----------
 function loadPage() {
@@ -273,7 +273,7 @@ class Link {
       for (let i = 0; i < n; i++) data[i] = b[at + 4 + i] ^ b[at + (i & 3)];
       b = b.subarray(at + 4 + n);
       this.alive = true;
-      if (++this.count > MAX_RATE) return this.end();
+      if (++this.count > MAX_RATE * 10) return this.end();
       if (op === CLOSE) { this.write(CLOSE, data.subarray(0, 2)); return this.end(); }
       if (op === PING) { this.write(PONG, data); continue; }
       if (op === PONG) continue;
@@ -291,6 +291,7 @@ class Link {
   message(op, data) {
     const p = this.player;
     if (op === BINARY) {                                      // button presses: straight to the other player
+      if (this.count > MAX_RATE) return;                      // everything arrives at once after a hiccup: every packet repeats what is missing
       const o = p && other(p);
       if (o && o.link && o.link.sock.writableLength < BACKLOG) o.link.write(BINARY, data);
       return;
@@ -357,7 +358,7 @@ function join(p, code) {
   const r = rooms.get(String(code || '').toUpperCase().trim());
   if (!r) return tell(p, { t: 'err', m: 'There is no room with that code' });
   if (r === p.room) return roomInfo(p);
-  if (r.p.length > 1) return tell(p, { t: 'err', m: 'That room is full' });
+  if (r.p.length > 1 || r.half) return tell(p, { t: 'err', m: 'That room is full' });
   if (r.p[0].v !== p.v) return tell(p, { t: 'err', m: 'You two have different versions of the game. Both refresh the page' });
   leave(p);
   r.p.push(p);
@@ -386,8 +387,38 @@ function lost(p, link) {
   p.timer = setTimeout(remove, GRACE, p);
 }
 
+// This server restarted (a new version, or Render moved it) while two players were in a room. Both computers still know
+// the room and the whole fight, so when they come back the room is made again and the fight goes on.
+function revive(link, m) {
+  const code = String(m.code || '');
+  if (process.uptime() > 300 || players.size >= MAX || !/^[0-9a-f]{32}$/.test(m.token) || !/^[BCDFGHJKLMNPQRSTVWXZ]{4}$/.test(code)) return false;
+  let r = rooms.get(code);
+  if (r && (!r.half || r.p.length !== 1 || r.hostBack === !!m.host || r.p[0].v !== String(m.v || '').slice(0, 20))) return false;
+  const p = link.player = { name: cleanName(m.name), v: String(m.v || '').slice(0, 20), link, room: null, token: m.token, timer: null };
+  players.set(p.token, p);
+  if (!r) {
+    r = { code, open: false, p: [p], half: true, hostBack: !!m.host };
+    rooms.set(code, r); p.room = r;
+    tell(p, { t: 'hi', token: p.token, name: p.name, back: true, live: true, room: true });
+    tell(p, { t: 'away', on: true });
+    setTimeout(() => {                                        // the other one never came back
+      if (rooms.get(code) !== r || !r.half) return;
+      r.half = false;
+      tell(r.p[0], { t: 'left', name: '' }); roomInfo(r.p[0]);
+    }, GRACE).unref();
+    return true;
+  }
+  r.half = false; r.open = !!m.open; p.room = r;
+  if (m.host) r.p.unshift(p); else r.p.push(p);
+  tell(p, { t: 'hi', token: p.token, name: p.name, back: true, live: true, room: true });
+  r.p.forEach(roomInfo);
+  for (const q of r.p) tell(q, { t: 'away', on: !other(q).link });
+  return true;
+}
+
 function handle(link, m) {
   let p = link.player;
+  if (m.t === 'beat') return link.send({ t: 'beat' });         // the game asks if we are still here
   if (!p) {
     if (m.t === 'back' && players.has(m.token)) {              // the same player, after losing connection
       p = players.get(m.token);
@@ -395,16 +426,16 @@ function handle(link, m) {
       const old = p.link;
       p.link = link; link.player = p;
       if (old) { old.player = null; old.end(); }
-      tell(p, { t: 'hi', token: p.token, name: p.name, back: true });
-      if (p.room) roomInfo(p);
+      tell(p, { t: 'hi', token: p.token, name: p.name, back: true, live: true, room: !!p.room });
+      if (p.room && !p.room.half) roomInfo(p);
       return tell(other(p), { t: 'away', on: false });
     }
-    if (m.t === 'back') return link.send({ t: 'expired' });
+    if (m.t === 'back') return revive(link, m) || link.send({ t: 'expired' });
     if (m.t !== 'hello') return;
     if (players.size >= MAX) return link.send({ t: 'err', m: 'The server is full. Try again in a minute' });
     p = link.player = { name: cleanName(m.name), v: String(m.v || '').slice(0, 20), link, room: null, token: crypto.randomBytes(16).toString('hex'), timer: null };
     players.set(p.token, p);
-    return tell(p, { t: 'hi', token: p.token, name: p.name, online: players.size, rooms: openRooms(p.v) });
+    return tell(p, { t: 'hi', token: p.token, name: p.name, online: players.size, rooms: openRooms(p.v), live: true });
   }
   switch (m.t) {
     case 'name': if (!p.room) p.name = cleanName(m.name); break;
