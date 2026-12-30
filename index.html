@@ -2093,10 +2093,12 @@ function netTick(){const g=G;if(!g)return;const now=performance.now();
  if(g.fix&&g.fix.f<=g.cur&&g.lastR>=g.fix.f-1){const s=unpackState(g.fix.s),f=g.fix.f,end=g.cur;g.fix=null;g.bad=1e9;if(end-f<SAVES){loadState(s);g.cur=f;while(g.cur<end)advance(true);g.mine.clear();g.theirs.clear();g.checked=g.cur;g.asked=0}}
  if(g.bad<g.cur){const n=g.cur-g.bad;g.rolls++;g.deepest=Math.max(g.deepest,n);rewind(g.bad)}g.bad=1e9;
  while(g.checked+30<=Math.min(g.cur-1,g.lastR+1)){g.checked+=30;const q=g.saves[g.checked%SAVES];if(q&&q.f==g.checked){const h=hashState(q.s);g.mine.set(g.checked,h);sendHash(g.checked,h);compare(g.checked)}}
- if(phase=='end'&&pt>=110&&g.lastR>=g.cur-1&&!g.over){g.over=true;sendPad(true);finishMatch();return}
+ if(phase=='end'&&pt>=110&&g.lastR>=g.cur-1&&!g.over){g.over=true;sendPad(true);N.last=new Uint8Array(buf.buffer.slice(0,16+buf.getUint8(15)*2));say({k:'done',id:g.id});finishMatch();return}
+ const ending=phase=='end'&&pt>=110; // wait here for the last buttons: walking on would ask for buttons the other player, who is finished, never sends
+ if(g.done&&g.stall>180){G=null;N.me.ready=false;if(N.foe)N.foe.ready=false;toDemo();$('lMsg').textContent='The match ended. Press Ready for a rematch';show('lobby');lobby();sendMe();return}
  if(++g.beat%60==0){const w=wantDelay();if(w>g.delay)g.delay++;else if(w<g.delay&&g.beat%300==0)g.delay--}
  if(g.skip>0){g.skip--;sendPad();return}
- if(g.cur-g.lastR-1>=MAXROLL){g.stall++;sendPad();return}
+ if(ending||g.cur-g.lastR-1>=MAXROLL){g.stall++;if(g.stall<4||g.stall%3==0)sendPad();return}
  g.stall=0;while(g.lastL<g.cur+g.delay)g.L[++g.lastL&MASK]=g.lastL>g.cur+g.delay?0:readPadOnce();padNow=-1;
  advance(false);sendPad();
  // if this computer runs ahead of the other one, wait a frame now and then so neither has to guess more than the other
@@ -2117,47 +2119,57 @@ function sendPing(){buf.setUint8(0,2);buf.setFloat64(1,performance.now());if(N.d
 function packet(data,via){if(via=='dc')N.dcHeard=performance.now();if(!(data instanceof ArrayBuffer)||data.byteLength<9)return;const v=new DataView(data),t=v.getUint8(0),n=v.byteLength;
  if(t==2){buf.setUint8(0,3);buf.setFloat64(1,v.getFloat64(1));wire(9,false,via);return}
  if(t==3){const ms=performance.now()-v.getFloat64(1);if(ms>=0&&ms<9999&&(via=='dc'||!linkUp())){N.dev=N.rtt?N.dev*.85+Math.min(150,Math.abs(ms-N.rtt))*.15:0;N.rtt=N.rtt?N.rtt*.85+ms*.15:ms}return}
- const g=G;if(!g||v.getUint8(1)!=g.id)return;
+ const g=G;
+ // we are finished but the other player still waits for our last buttons: send them again
+ if(!g&&t==1&&N.last&&N.last[1]==v.getUint8(1)&&performance.now()-N.lastAt>200){N.lastAt=performance.now();new Uint8Array(buf.buffer).set(N.last);wire(N.last.length,true);return}
+ if(!g||v.getUint8(1)!=g.id)return;
  if(t==4&&n>=10){g.theirs.set(v.getInt32(2),v.getUint32(6));if(g.theirs.size>40)g.theirs.clear();compare(v.getInt32(2));return}
  if(t!=1||n<16||n<16+v.getUint8(15)*2)return;g.heard=performance.now();g.ack=Math.max(g.ack,Math.min(v.getInt32(2),g.lastL));const a=v.getInt32(6),c=v.getUint8(15);
  for(let i=0;i<c;i++){const f=a+i;if(f!=g.lastR+1||f>g.cur+200)continue;const p=v.getUint16(16+i*2)&511;g.R[f&MASK]=p;g.lastR=f;if(f<g.cur&&g.used[f&MASK]!=p&&f<g.bad)g.bad=f}
  g.adv=g.adv*.9+(g.cur-(v.getInt32(10)+N.rtt/2/16.67))*.1;g.far=v.getInt8(14)/4}
 
 // ---------- connection to the server and to the other player ----------
-const VERSION='6';
-const N={ws:null,on:false,token:null,name:'',host:false,room:null,rules:cleanRules(store.get('rules')),me:{pick:null,ready:false},foe:null,rtt:0,dev:0,dcHeard:0,dc:null,pc:null,desyncs:0,tries:0,bot:null,score:[0,0],id:0,rooms:[],online:0,want:null,ice:[]};
+const VERSION='7';
+const N={ws:null,on:false,token:null,name:'',host:false,room:null,rules:cleanRules(store.get('rules')),me:{pick:null,ready:false},foe:null,rtt:0,dev:0,dcHeard:0,dc:null,pc:null,desyncs:0,tries:0,bot:null,score:[0,0],id:0,rooms:[],online:0,want:null,ice:[],heard:0,live:false,lostAt:0,out:[],sn:0,rn:0,outAt:0,last:null,lastAt:0,redo:0,hadDc:false};
 const hosted=/^https?:$/.test(location.protocol)&&!/(^|\.)(claude\.ai|claudeusercontent\.com|github\.io)$/.test(location.hostname);
 const address=()=>{let a=hosted?location.origin:($('nAddr').value||'').trim();if(!a)return null;if(!/^\w+:\/\//.test(a))a='https://'+a;try{const u=new URL(a);return(u.protocol=='http:'||u.protocol=='ws:'?'ws://':'wss://')+u.host}catch(e){return null}};
-const post=o=>{if(N.ws&&N.ws.readyState==1)N.ws.send(JSON.stringify(o))},say=d=>post({t:'msg',d});
+const post=o=>{if(N.ws&&N.ws.readyState==1)N.ws.send(JSON.stringify(o))},say=d=>{if(!N.foe)return;d={...d,n:++N.sn};N.out.push(d);if(N.out.length==1)N.outAt=performance.now();post({t:'msg',d})};
+// Lobby messages (picks, rules, "start") are numbered and kept until the other computer answers, so none can get lost while somebody reconnects.
+const newMail=()=>{N.out=[];N.sn=N.rn=0;N.last=null};
+function resend(){if(N.out.length&&N.on&&N.foe&&!N.foe.away&&N.ws&&N.ws.bufferedAmount<8192){N.outAt=performance.now();for(const d of N.out)post({t:'msg',d})}}
+function arrived(d){if(!N.foe)return;if(d.k=='ack'){N.out=N.out.filter(q=>q.n>d.a);return}if(d.n==N.rn+1){N.rn++;post({t:'msg',d:{k:'ack',a:N.rn}});onPeer(d)}else post({t:'msg',d:{k:'ack',a:N.rn}})}
 const status=(m,bad)=>{$('nStat').textContent=m;$('nStat').classList.toggle('bad',!!bad)};
 function connect(){if(N.ws)return;const a=address();if(!a){status('Type your server address first',1);return}status(N.tries?'Connecting again':'Connecting. A sleeping server can take a minute to wake up');let w;try{w=new WebSocket(a)}catch(e){status('That server address does not work',1);return}
- N.ws=w;w.binaryType='arraybuffer';const timer=setTimeout(()=>w.close(),70000);
- w.onopen=()=>{clearTimeout(timer);w.send(JSON.stringify(N.token?{t:'back',token:N.token}:{t:'hello',name:N.name||nameNow(),v:VERSION}))};
- w.onmessage=e=>{if(typeof e.data!='string')return packet(e.data,'ws');let m;try{m=JSON.parse(e.data)}catch(_){return}onServer(m)};
- w.onclose=()=>{clearTimeout(timer);if(N.ws!=w)return;N.ws=null;N.on=false;
-  if(N.token&&N.room&&N.tries<9){N.tries++;setTimeout(connect,Math.min(2500,300*N.tries));lobby();return}
-  const was=N.room;N.token=null;N.tries=0;if(was)outOfRoom('You lost connection to the server');else if(['net','lobby'].includes(showing))status('Could not reach the server',1);netHome()}}
+ N.ws=w;w.binaryType='arraybuffer';const gone=()=>{w.onclose=null;w.onmessage=w.onopen=null;try{w.close()}catch(e){}dropped()},timer=setTimeout(gone,N.token?8000:70000);w.gone=gone;
+ w.onopen=()=>{clearTimeout(timer);N.heard=performance.now();N.live=false;w.send(JSON.stringify(N.token?{t:'back',token:N.token,name:N.name,v:VERSION,...(N.room&&N.foe?{code:N.room.code,open:N.room.open,host:N.host}:{})}:{t:'hello',name:N.name||nameNow(),v:VERSION}))};
+ w.onmessage=e=>{N.heard=performance.now();if(typeof e.data!='string')return packet(e.data,'ws');let m;try{m=JSON.parse(e.data)}catch(_){return}onServer(m)};
+ w.onclose=()=>dropped();
+ function dropped(){clearTimeout(timer);if(N.ws!=w)return;N.ws=null;N.on=false;const now=performance.now();if(!N.lostAt)N.lostAt=now;
+  if(N.token&&N.room&&now-N.lostAt<45000){N.tries++;setTimeout(()=>{if(N.token&&N.room)connect()},Math.min(2000,250*N.tries));lobby();return}
+  const was=N.room;N.token=null;N.tries=0;N.lostAt=0;if(was)outOfRoom('You lost connection to the server');else if(['net','lobby'].includes(showing))status('Could not reach the server',1);netHome()}}
 function hangUp(){const w=N.ws;N.token=null;N.room=null;N.on=false;N.ws=null;closeDirect();if(w)w.close()}
 const nameNow=()=>{const n=$('nName').value.replace(/[^A-Za-z0-9 ]/g,'').trim().slice(0,12)||'Player '+(10+Math.random()*90|0);$('nName').value=n;if(!acct)store.set('name',n);N.name=n;return n};
 function onServer(m){
- if(m.t=='hi'){N.on=true;N.token=m.token;N.name=m.name;N.tries=0;if(!m.back){N.rooms=m.rooms||[];N.online=m.online;status('Connected')}netHome();if(N.want&&!m.back){const w=N.want;N.want=null;post(w)}}
+ if(m.t=='beat')return;
+ if(m.t=='hi'){N.on=true;N.live=!!m.live;N.token=m.token;N.name=m.name;N.tries=0;N.lostAt=0;if(m.back){if(N.room&&!m.room){outOfRoom('You are not in that room any more');return}resend()}if(!m.back){N.rooms=m.rooms||[];N.online=m.online;status('Connected')}netHome();if(N.want&&!m.back){const w=N.want;N.want=null;post(w)}}
  else if(m.t=='expired'){N.token=null;outOfRoom('You were away too long, so the room closed');N.ws&&N.ws.close()}
  else if(m.t=='list'){N.rooms=m.rooms||[];N.online=m.online;netHome()}
  else if(m.t=='err'){status(m.m,1);$('lMsg').textContent=m.m}
  else if(m.t=='kicked'){outOfRoom('The host removed you from the room')}
  else if(m.t=='left'){if(!/gave up/.test($('lMsg').textContent))$('lMsg').textContent=(m.name||'The other player')+' left';if(G){G=null;toDemo();N.score=[0,0];show('lobby')}}
- else if(m.t=='away'){if(N.foe)N.foe.away=m.on;lobby()}
+ else if(m.t=='away'){if(N.foe)N.foe.away=m.on;if(!m.on)resend();lobby()}
  else if(m.t=='room'){const fresh=!N.room||N.room.code!=m.code,had=N.foe;N.room={code:m.code,open:m.open};N.host=m.host;
-  if(m.foe){N.foe={...(had||{pick:null,ready:false}),name:m.foe.name,away:m.foe.away};if(!had||fresh){N.score=[0,0];N.me.ready=false;N.foe.pick=null;N.foe.ready=false;N.rtt=0;sendMe();if(N.host){sendRules();if(!m.open)offerDirect()}SFX.bell()}}
-  else{N.foe=null;N.me.ready=false;closeDirect()}
+  if(m.foe){N.foe={...(had||{pick:null,ready:false}),name:m.foe.name,away:m.foe.away};if(!had||fresh){newMail();N.redo=0;N.hadDc=false;N.score=[0,0];N.me.ready=false;N.foe.pick=null;N.foe.ready=false;N.rtt=0;sendMe();if(N.host){sendRules();if(!m.open)offerDirect()}SFX.bell()}}
+  else{N.foe=null;N.me.ready=false;newMail();closeDirect();if(G){G=null;toDemo();N.score=[0,0];$('lMsg').textContent='The other player left';show('lobby')}}
   if(fresh){N.me={pick:null,ready:false};$('lMsg').textContent='';show('lobby')}lobby()}
- else if(m.t=='msg'&&m.d&&typeof m.d=='object')onPeer(m.d)}
+ else if(m.t=='msg'&&m.d&&typeof m.d=='object')arrived(m.d)}
 function onPeer(d){const f=N.foe;if(!f)return;
  if(d.k=='me'){f.pick=FIGHTERS.includes(d.pick)?d.pick:null;f.ready=!!d.ready&&!!f.pick;f.w=d.w;lobby();tryStart()}
  else if(d.k=='rules'&&!N.host){N.rules=cleanRules(d.r);if(N.me.pick&&N.rules.ban.includes(N.me.pick))N.me.pick=null;N.me.ready=false;sendMe();lobby()}
  else if(d.k=='start'&&!N.host&&Array.isArray(d.ch)&&d.ch.length==2&&d.ch.every(c=>FIGHTERS.includes(c))&&STAGES[d.stage])beginMatch({id:d.id&255,seed:d.seed|0,ch:d.ch,stage:d.stage,rules:cleanRules(d.rules),w:Array.isArray(d.w)?d.w:null})
  else if(d.k=='need'&&G&&N.host&&d.id==G.id)sendState()
  else if(d.k=='state'&&G&&!N.host&&d.id==G.id&&typeof d.s=='string'&&Number.isInteger(d.f))G.fix={f:d.f,s:d.s}
+ else if(d.k=='done'){if(G&&G.id==d.id)G.done=true}
  else if(d.k=='quit'){if(G){const paid=G.cur>600,mine=G.me;G=null;toDemo();N.score[0]++;if(paid)earn(EARN.online,'online',choice[mine]);$('lMsg').textContent=f.name+' gave up. You win'+(paid?`. +${prize(EARN.online)}`:'');show('lobby')}f.ready=false;lobby()}
  else if(d.k=='sdp'||d.k=='ice')direct(d)}
 const sendMe=()=>say({k:'me',pick:N.me.pick,ready:N.me.ready,w:N.me.pick?wearing(N.me.pick):null}),sendRules=()=>say({k:'rules',r:N.rules});
@@ -2171,13 +2183,19 @@ function quitRoom(){if(G)say({k:'quit'});post({t:'leave'});N.room=null;N.foe=nul
 // Direct link between the two computers, skipping the server. Only in private rooms, because it lets the two connections see each other's address.
 function closeDirect(){if(N.pc){N.pc.onicecandidate=N.pc.ondatachannel=null;N.pc.close()}N.pc=N.dc=null;N.ice=[]}
 function newDirect(){closeDirect();if(!window.RTCPeerConnection)return null;const pc=N.pc=new RTCPeerConnection({iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}]});pc.onicecandidate=e=>e.candidate&&say({k:'ice',c:e.candidate.toJSON()});return pc}
-function useDirect(dc){N.dc=dc;dc.binaryType='arraybuffer';dc.onmessage=e=>packet(e.data,'dc');dc.onopen=()=>{N.rtt=0;N.dcHeard=performance.now();sendPing();lobby()};dc.onclose=()=>{if(N.dc==dc){N.dc=null;N.rtt=0}}}
+function useDirect(dc){N.dc=dc;dc.binaryType='arraybuffer';dc.onmessage=e=>packet(e.data,'dc');dc.onopen=()=>{N.hadDc=true;N.rtt=0;N.dcHeard=performance.now();sendPing();lobby()};dc.onclose=()=>{if(N.dc==dc){N.dc=null;N.rtt=0}}}
 async function offerDirect(){try{const pc=newDirect();if(!pc)return;useDirect(pc.createDataChannel('pads',{ordered:false,maxRetransmits:0}));await pc.setLocalDescription();say({k:'sdp',d:{type:pc.localDescription.type,sdp:pc.localDescription.sdp}})}catch(e){}}
 async function direct(d){try{if(!N.room||N.room.open)return;if(d.k=='ice'){if(N.pc&&N.pc.remoteDescription)await N.pc.addIceCandidate(d.c);else N.ice.push(d.c);return}
  let pc=N.pc;if(d.d.type=='offer'){const early=N.ice;pc=newDirect();if(!pc)return;N.ice=early;pc.ondatachannel=e=>useDirect(e.channel)}if(!pc)return;await pc.setRemoteDescription(d.d);if(d.d.type=='offer'){await pc.setLocalDescription();say({k:'sdp',d:{type:pc.localDescription.type,sdp:pc.localDescription.sdp}})}for(const c of N.ice.splice(0))await pc.addIceCandidate(c)}catch(e){}}
 
 setInterval(()=>{if(N.foe&&!N.foe.away)sendPing();if(showing=='lobby')lobby()},250);
 setInterval(()=>{if(showing=='net'&&N.on)post({t:'list'})},3000);
+// Once a second: is the server still there? A connection can die without telling the browser, for example when the wifi blinks.
+// Then a new one is made after a few seconds of silence, and the match goes on where it was.
+let guardAt=performance.now();setInterval(()=>{const now=performance.now(),slept=now-guardAt>2500;guardAt=now;if(slept)N.heard=now;const w=N.ws;
+ if(w&&w.readyState==1&&N.room&&N.live){if(now-N.heard>4000){w.gone();return}post({t:'beat'})}
+ if(N.out.length&&now-N.outAt>Math.max(1500,N.rtt*4))resend();
+ if(N.host&&N.room&&!N.room.open&&N.foe&&!N.foe.away&&N.on&&N.hadDc&&N.redo<4&&now-N.dcHeard>5000){N.redo++;N.dcHeard=now;offerDirect()}},1000);
 // browsers stop drawing in background tabs; this keeps an online match going so the other player is not frozen. It sleeps the rest of the time
 let ticker=null;try{ticker=new Worker(URL.createObjectURL(new Blob(['let t=0;onmessage=e=>{clearInterval(t);if(e.data)t=setInterval(()=>postMessage(0),16)}'])));ticker.onmessage=()=>{if(document.hidden&&G)frameLoop(performance.now(),true);else keepGoing()}}catch(e){}
 function keepGoing(){if(ticker)ticker.postMessage(document.hidden&&!!G)}
@@ -2206,7 +2224,7 @@ on('bB',()=>{show('rules');drawRules()});on('bM',()=>{N.rules=cleanRules({...N.r
 on('oGo',()=>show(null));for(const[i,from]of[['lHow','lobby'],['oHow','netmenu']])on(i,()=>{back=from;show('how')}); // each player's keys live in their own browser
 on('oOut',quitRoom);
 $('nName').value=store.get('name')||'';$('nAddr').value=store.get('server')||'';drawRules();
-function netHud(){if(!G)return;const ms=Math.round(N.rtt);if(ms)text(ms+' MS',VW/2,29,ms<90?-6229840:ms<170?-7677441:-10716417,1,1);if(G.stall>25){R(0,122,VW,26,-14938857);text('WAITING FOR '+(N.foe?N.foe.name:'PLAYER'),VW/2,130,-7677441,2,1)}}
+function netHud(){if(!G)return;const ms=Math.round(N.rtt);if(ms)text(ms+' MS',VW/2,29,ms<90?-6229840:ms<170?-7677441:-10716417,1,1);if(G.stall>25){R(0,122,VW,26,-14938857);text(!N.on?'CONNECTION LOST. RECONNECTING':(N.foe&&N.foe.away?'RECONNECTING: ':'WAITING FOR ')+(N.foe?N.foe.name:'PLAYER'),VW/2,130,-7677441,2,1)}}
 </script>
 <script>
 // ---------- TileCoins and the shop. Everything is kept in this browser ----------
