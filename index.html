@@ -153,6 +153,9 @@ select{font:inherit;font-size:18px;color:var(--ink);background:var(--paper);bord
    Happening now, and after that it disappears by itself. Fighters and stages are written as on their cards, and get
    their picture by themselves. The event shop and the CyberBits follow the dates of 'Cyberse Collide' below. Keep the quotes and commas. For an apostrophe inside a text, write \u2019 */
 window.NEWS=[
+ {update:'Vika hits harder', text:'The electric teleporter now deals 25% more damage.', from:'2026-12-31',
+  content:['Every Vika attack deals 25% more damage, her Ult too', 'Her speed, her combos and the damage she takes are the same as before'],
+  fighters:['Vika']},
  {update:'New fighter: Arlo', text:'The boy from Stonebound is here, with seven magic stones on his stick.', from:'2026-12-30',
   about:['Arlo comes straight from Stonebound, and he looks just like he does at home. Every Special uses the next stone on his stick, so watch the row of stones at the bottom of the screen.'],
   content:['Special: fire, vine, frost, quake, storm, dawn and void, one after the other', 'Up and Special: Stick Whirl, a spin that carries him up', 'Down and Special: a potion that heals him, but he has to stand still to drink it', 'Ult: all seven stones strike, and then the giant Master Stick comes down'],
@@ -1470,7 +1473,7 @@ function morph(f){const w=f.sw;use(f,'s');if(w==1)f.buf.u=0;if(f.form==w||f.cd[[
 const INFO={ // c: name colour; hit: spark colours; dash/chase: ghost colours; bg: portrait; band: cut-in stripes; stk: gauge size
  doza:{n:'Doza',spd:3.5,jmp:-8.1,jumps:2,wt:1.04,def:.88,c:-10693377,hit:[-3082497,-10693377,-12809473],dash:-12018945,chase:-10693377,arc:-10701569,bg:-7677441,band:[-13679691,-12018945],stk:8,stc:-13862145,blurb:'Heavy brawler. Hits build steam, and at full steam his specials explode.'},
  sumi:{n:'Sumi',spd:4.2,jmp:-8.3,jumps:3,wt:.97,def:1.06,c:-2035584,hit:[-1,-2035584,-6659856],dash:-4147160,chase:-2035584,arc:-2035584,bg:-5459876,band:[-8490988,-4147160],blurb:'Paper ninja. Quick strings, a third jump and an ink double that bursts.'},
- vika:{n:'Vika',spd:4.8,jmp:-8.3,jumps:2,wt:.95,def:1.32,blink:1,c:-10682392,hit:[-3080197,-10682392,-2073462],dash:-10682392,chase:-1014616,arc:-10682392,bg:-13570876,band:[-8379587,-14624600],blurb:'Electric teleporter. Her dash is a blink that passes through people. Fast but fragile.'},
+ vika:{n:'Vika',pow:1.25,spd:4.8,jmp:-8.3,jumps:2,wt:.95,def:1.32,blink:1,c:-10682392,hit:[-3080197,-10682392,-2073462],dash:-10682392,chase:-1014616,arc:-10682392,bg:-13570876,band:[-8379587,-14624600],blurb:'Electric teleporter. Her dash is a blink that passes through people. Fast but fragile.'},
  orlo:{n:'Orlo',spd:3.4,jmp:-7.9,jumps:2,wt:1,def:.79,zone:1,c:-10442497,hit:[-5180417,-10442497,-12825376],dash:-8605598,chase:-10442497,arc:-10693377,bg:-8605598,band:[-12825569,-13078296],stk:3,stc:-8722177,blurb:'Long-range zoner with a lantern pole, flares and mines. Three flare hits charge a giant one.'},
  bruna:{n:'Bruna',spd:3.2,jmp:-7.9,jumps:2,wt:1.16,def:.69,grap:1,c:-9931521,hit:[-1,-8328961,-12043040],dash:-5725096,chase:-9931521,arc:-5717761,bg:-5725096,band:[-11516900,-12043040],blurb:'Magnet grappler. Drags you in, shrugs off hits, and her throw goes straight through guard.'},
  remi:{n:'Remi',spd:3.6,jmp:-8.3,jumps:2,wt:.96,def:1.24,c:-9072,hit:[-1,-11745025,-7578369],dash:-2056136,chase:-12809473,arc:-9072,bg:-8339201,band:[-12313460,-12809473],stk:8,stc:-7578369,blurb:'Street drummer. Every hit speeds up the tempo. Keep hitting to stay fast, or cash it all in at once.'},
@@ -1582,11 +1585,11 @@ function hurt(o,f,m,opt={}){ // o is struck by f
  const dir=opt.dir||(Math.abs(o.x-f.x)<4?f.face:Math.sign(o.x-f.x)),px=(opt.x??(o.x*.65+f.x*.35)),py=opt.y??(o.y-32+rnd(6,-6));
  if(o.form==2&&!cine&&o.st!='ko'){o.vx+=dir*1.2;hitstop=3;SFX.clang();sparks(px,py,-dir,[-1,-1396],6,4);add({k:'ring',x:o.x,y:o.y-30,life:10,r:44,c:-1396});f.meter=Math.min(100,f.meter+m.d*.5);return false} // her shield stops everything
  if(o.ch=='lantern'&&o.st=='guard'&&o.mt>0&&!cine&&!m.ult&&!m.grab&&Math.sign(f.x-o.x)==o.face){o.steam=FLOW;o.mt=0;o.meter=Math.min(100,o.meter+8);hitstop=9;flash=Math.max(flash,2);SFX.clang();SFX.holy();word('LUMEN FLOW',o.x,o.y-72,PURPLE,2);add({k:'ring',x:px,y:py,life:16,r:54,c:PURPLE});add({k:'ring',x:px,y:py,life:10,r:30,c:-1});sparks(px,py,-dir,[-1,PURPLE,DAWN],12,6);if(Math.abs(f.x-o.x)<96&&f.st!='ko'){setSt(f,'hit');f.stun=34;f.heavy=false;f.hp1='hit1';f.vx=-dir*3.4;f.flash=4}return false}
- if(o.st=='atk'&&o.mv&&o.mv.armor&&!cine&&!m.ult&&!m.grab&&o.t<=o.mv.w+o.mv.a){o.hp=Math.max(1,o.hp-m.d*.55*o.I.def*RU.dmg);o.flash=4;hitstop=3;SFX.clang();sparks(px,py,-dir,[-1,-8328961],6,4);f.meter=Math.min(100,f.meter+m.d*.5);return false}
- if(o.st=='guard'&&o.guard>0&&!m.ult&&!m.grab&&Math.sign(f.x-o.x)==o.face){o.guard-=m.d*3.2;o.vx=dir*2.6;o.hp=Math.max(1,o.hp-m.d*.08*RU.dmg);hitstop=3;SFX.block();sparks(px,py,-dir,[-2035584,-1],5,3);add({k:'ring',x:px,y:py,life:8,r:14,c:-2035584});f.meter=Math.min(100,f.meter+m.d*.5);
+ if(o.st=='atk'&&o.mv&&o.mv.armor&&!cine&&!m.ult&&!m.grab&&o.t<=o.mv.w+o.mv.a){o.hp=Math.max(1,o.hp-m.d*.55*o.I.def*RU.dmg*(f.I.pow||1));o.flash=4;hitstop=3;SFX.clang();sparks(px,py,-dir,[-1,-8328961],6,4);f.meter=Math.min(100,f.meter+m.d*.5);return false}
+ if(o.st=='guard'&&o.guard>0&&!m.ult&&!m.grab&&Math.sign(f.x-o.x)==o.face){o.guard-=m.d*3.2;o.vx=dir*2.6;o.hp=Math.max(1,o.hp-m.d*.08*RU.dmg*(f.I.pow||1));hitstop=3;SFX.block();sparks(px,py,-dir,[-2035584,-1],5,3);add({k:'ring',x:px,y:py,life:8,r:14,c:-2035584});f.meter=Math.min(100,f.meter+m.d*.5);
   if(o.guard<=0){setSt(o,'daze');word('GUARD BREAK',o.x,o.y-70,-10716417);SFX.heavy();shake=6}return false}
  if(o.st=='ko')return false;
- f.combo++;const sc=Math.max(.28,Math.pow(.94,f.combo-1)),dmg=RU.dmg*m.d*Math.max(sc,opt.min||0)*o.I.def*(f.ch=='remi'?1+f.steam*.035:f.ch=='lantern'&&f.steam>0?1.2:1);if(f.ch=='remi'&&!cine){f.steam=Math.min(8,f.steam+1);f.beat=0}if(o.ch=='remi')o.steam=Math.max(0,o.steam-1);o.hp-=dmg;if(cine&&o.hp<1)o.hp=1;if(mode=='train'&&o.hp<1)o.hp=1;if(o.I.god&&!f.I.god&&o.hp<1){o.hp=1;o.reborn=1}f.cdmg+=dmg;f.cshow=70;f.meter=Math.min(100,f.meter+m.d*(opt.noM?0:1.55));o.meter=Math.min(100,o.meter+dmg*.8);
+ f.combo++;const sc=Math.max(.28,Math.pow(.94,f.combo-1)),dmg=RU.dmg*(f.I.pow||1)*m.d*Math.max(sc,opt.min||0)*o.I.def*(f.ch=='remi'?1+f.steam*.035:f.ch=='lantern'&&f.steam>0?1.2:1);if(f.ch=='remi'&&!cine){f.steam=Math.min(8,f.steam+1);f.beat=0}if(o.ch=='remi')o.steam=Math.max(0,o.steam-1);o.hp-=dmg;if(cine&&o.hp<1)o.hp=1;if(mode=='train'&&o.hp<1)o.hp=1;if(o.I.god&&!f.I.god&&o.hp<1){o.hp=1;o.reborn=1}f.cdmg+=dmg;f.cshow=70;f.meter=Math.min(100,f.meter+m.d*(opt.noM?0:1.55));o.meter=Math.min(100,o.meter+dmg*.8);
  if(o.ch=='prez'&&f.combo==1&&dice()<.22)word('FAKE NEWS',o.x,o.y-72,-10716417);
  if(f.ch=='doza')f.steam=Math.min(8,f.steam+1);
  const decay=Math.min(16,f.combo*.55),air=o.air||m.k[1]<0;setSt(o,'hit');o.face=-dir;o.stun=Math.max(9,m.st-decay);o.heavy=!!m.heavy||!!m.spike;o.hp1=pick(['hit1','hit2']);o.flash=4;
@@ -2286,7 +2289,7 @@ function packet(data,via){if(via=='dc')N.dcHeard=performance.now();if(!(data ins
  g.adv=g.adv*.9+(g.cur-(v.getInt32(10)+N.rtt/2/16.67))*.1;g.far=v.getInt8(14)/4}
 
 // ---------- connection to the server and to the other player ----------
-const VERSION='8';
+const VERSION='9';
 const N={ws:null,on:false,token:null,name:'',host:false,room:null,rules:cleanRules(store.get('rules')),me:{pick:null,ready:false},foe:null,rtt:0,dev:0,dcHeard:0,dc:null,pc:null,desyncs:0,tries:0,bot:null,score:[0,0],id:0,rooms:[],online:0,want:null,ice:[],heard:0,live:false,lostAt:0,out:[],sn:0,rn:0,outAt:0,last:null,lastAt:0,redo:0,hadDc:false};
 const hosted=/^https?:$/.test(location.protocol)&&!/(^|\.)(claude\.ai|claudeusercontent\.com|github\.io)$/.test(location.hostname);
 const address=()=>{let a=hosted?location.origin:($('nAddr').value||'').trim();if(!a)return null;if(!/^\w+:\/\//.test(a))a='https://'+a;try{const u=new URL(a);return(u.protocol=='http:'||u.protocol=='ws:'?'ws://':'wss://')+u.host}catch(e){return null}};
